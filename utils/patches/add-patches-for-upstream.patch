@@ -1,171 +1,185 @@
-From abf9e46f65b1011d4b7e6feb13949744c90199d1 Mon Sep 17 00:00:00 2001
-From: Lukas Holecek <hluk@email.cz>
-Date: Thu, 1 Sep 2022 19:17:50 +0200
-Subject: [PATCH] Add patches for upstream
-
----
- fakevim/fakevimactions.cpp | 17 +++++++----------
- fakevim/fakevimactions.h   | 14 +++++++++-----
- fakevim/fakevimhandler.cpp | 29 ++++++++++++++++++++++-------
- fakevim/fakevimhandler.h   | 12 +++++++++---
- 4 files changed, 47 insertions(+), 25 deletions(-)
-
 diff --git a/fakevim/fakevimactions.cpp b/fakevim/fakevimactions.cpp
-index 2a91730..f8eee8d 100644
+index d526f8b..f788520 100644
 --- a/fakevim/fakevimactions.cpp
 +++ b/fakevim/fakevimactions.cpp
-@@ -9,14 +9,6 @@
- // Qt Creator. The idea is to keep this file here in a "clean" state that
- // allows easy reuse with any QTextEdit or QPlainTextEdit derived class.
+@@ -17,9 +17,11 @@
+ #include <texteditor/typingsettings.h>
+ #endif
  
--#include <utils/hostosinfo.h>
--#include <utils/layoutbuilder.h>
--#include <utils/qtcassert.h>
--
--#include <QDebug>
--
--using namespace Utils;
--
- namespace FakeVim {
- namespace Internal {
- 
-@@ -127,8 +119,13 @@ FakeVimSettings::FakeVimSettings()
-     backspace.setDisplayStyle(FvStringAspect::LineEditDisplay);
-     isKeyword.setDisplayStyle(FvStringAspect::LineEditDisplay);
- 
--    const QString vimrcDefault = QLatin1String(HostOsInfo::isAnyUnixHost()
--                ? "$HOME/.vimrc" : "%USERPROFILE%\\_vimrc");
-+    const QString vimrcDefault = QLatin1String(
-+#ifdef Q_OS_UNIX
-+        "$HOME/.vimrc"
-+#else
-+        "%USERPROFILE%\\_vimrc"
++#ifndef FAKEVIM_STANDALONE
+ #include <utils/hostosinfo.h>
+ #include <utils/layoutbuilder.h>
+ #include <utils/qtcassert.h>
 +#endif
-+    )
-     vimRcPath.setExpectedKind(PathChooser::File);
-     vimRcPath.setToolTip(tr("Keep empty to use the default path, i.e. "
-                "%USERPROFILE%\\_vimrc on Windows, ~/.vimrc otherwise."));
+ 
+ #include <QDebug>
+ 
 diff --git a/fakevim/fakevimactions.h b/fakevim/fakevimactions.h
-index afe5a68..802f448 100644
+index 1ad91bb..65f6212 100644
 --- a/fakevim/fakevimactions.h
 +++ b/fakevim/fakevimactions.h
-@@ -3,8 +3,12 @@
+@@ -3,11 +3,43 @@
  
  #pragma once
  
--#ifndef FAKEVIM_STANDALONE
--#   include <utils/aspects.h>
++#ifndef FAKEVIM_STANDALONE
 +#define FAKEVIM_STANDALONE
++#endif
 +
-+#ifdef FAKEVIM_STANDALONE
+ #ifdef FAKEVIM_STANDALONE
 +#   include "private/fakevim_export.h"
-+#else
-+#   include <utils/savedaction.h>
- #endif
++#   include <QByteArray>
++#   include <QHash>
++#   include <QString>
++
++namespace Utils {
++
++class Key
++{
++public:
++    Key() = default;
++    Key(const Key &) = default;
++    Key(Key &&) = default;
++    Key(const QByteArray &key) : data(key) {}
++    template <int N>
++    Key(const char (&key)[N]) : data(key) {}
++    Key &operator=(const Key &) = default;
++    Key &operator=(Key &&) = default;
++    const QByteArray &toByteArray() const { return data; }
++    bool isEmpty() const { return data.isEmpty(); }
++    friend bool operator<(const Key &a, const Key &b) { return a.data < b.data; }
++    friend bool operator==(const Key &a, const Key &b) { return a.data == b.data; }
++    friend size_t qHash(const Key &key, size_t seed = 0) { return qHash(key.data, seed); }
++private:
++    QByteArray data;
++};
++
++inline Key keyFromString(const QString &str) { return Key(str.toUtf8()); }
  
- #include <QCoreApplication>
-@@ -17,7 +21,7 @@ namespace FakeVim {
- namespace Internal {
+-#include <utils/store.h>
++class FilePath {};
+ 
+-namespace Utils { class FilePath {}; }
++} // namespace Utils
+ 
+ #else
+ 
+@@ -25,7 +57,7 @@ namespace FakeVim::Internal {
  
  #ifdef FAKEVIM_STANDALONE
+ 
 -class FvBaseAspect
 +class FAKEVIM_EXPORT FvBaseAspect
  {
  public:
-     FvBaseAspect();
-@@ -73,7 +77,7 @@ using FvStringAspect = Utils::StringAspect;
+     FvBaseAspect() = default;
+@@ -95,7 +127,7 @@ using FvFilePathAspect = Utils::FilePathAspect;
  
  #endif
  
 -class FakeVimSettings final : public FvAspectContainer
 +class FAKEVIM_EXPORT FakeVimSettings final : public FvAspectContainer
  {
-     Q_DECLARE_TR_FUNCTIONS(FakeVim)
- 
-@@ -144,7 +148,7 @@ class FakeVimSettings final : public FvAspectContainer
-     QHash<FvBaseAspect *, QString> m_aspectToName;
+ public:
+     FakeVimSettings();
+@@ -165,6 +197,6 @@ private:
+     QHash<FvBaseAspect *, Utils::Key> m_aspectToName;
  };
  
--FakeVimSettings *fakeVimSettings();
-+FAKEVIM_EXPORT FakeVimSettings *fakeVimSettings();
+-FakeVimSettings &settings();
++FAKEVIM_EXPORT FakeVimSettings &settings();
  
- } // namespace Internal
- } // namespace FakeVim
+ } // FakeVim::Internal
 diff --git a/fakevim/fakevimhandler.cpp b/fakevim/fakevimhandler.cpp
-index fa52d2a..ec00168 100644
+index f33ce1f..ed578bf 100644
 --- a/fakevim/fakevimhandler.cpp
 +++ b/fakevim/fakevimhandler.cpp
-@@ -36,11 +36,10 @@
- #include "fakevimactions.h"
- #include "fakevimtr.h"
- 
--#include <utils/qtcprocess.h>
--
- #include <QDebug>
- #include <QFile>
- #include <QObject>
-+#include <QProcess>
- #include <QPointer>
- #include <QRegularExpression>
- #include <QTextStream>
-@@ -842,18 +841,34 @@ static QByteArray toLocalEncoding(const QString &text)
- #endif
- }
- 
-+static QString fromLocalEncoding(const QByteArray &data)
+@@ -68,11 +68,47 @@
+ #ifdef FAKEVIM_STANDALONE
+ namespace Utils {
+ using PlainTextEdit = QPlainTextEdit;
+-}
++class HostOsInfo
 +{
-+#if defined(Q_OS_WIN)
-+    return QString::fromLocal8Bit(data).replace("\n", "\r\n");
-+#else
-+    return QString::fromLocal8Bit(data);
++public:
++    static Qt::KeyboardModifier controlModifier()
++    {
++#ifdef Q_OS_MAC
++        return Qt::MetaModifier;
+ #else
+-#include <utils/plaintextedit/plaintextedit.h>
++        return Qt::ControlModifier;
 +#endif
-+}
-+
- static QString getProcessOutput(const QString &command, const QString &input)
- {
--    Utils::QtcProcess proc;
--    proc.setCommand(Utils::CommandLine::fromUserInput(command));
--    proc.setWriteData(toLocalEncoding(input));
--    proc.start();
-+    QProcess proc;
-+#if QT_VERSION >= QT_VERSION_CHECK(5,15,0)
-+    QStringList arguments = QProcess::splitCommand(command);
-+    QString executable = arguments.takeFirst();
-+    proc.start(executable, arguments);
++    }
++    static bool isMacHost()
++    {
++#ifdef Q_OS_MAC
++        return true;
 +#else
-+    proc.start(command);
++        return false;
 +#endif
-+    proc.waitForStarted();
-+    proc.write(toLocalEncoding(input));
-+    proc.closeWriteChannel();
++    }
++    static bool isWindowsHost()
++    {
++#ifdef Q_OS_WIN
++        return true;
++#else
++        return false;
++#endif
++    }
++    static bool isAnyUnixHost()
++    {
++#ifdef Q_OS_UNIX
++        return true;
++#else
++        return false;
+ #endif
++    }
++};
++} // namespace Utils
++#else
++#include <utils/plaintextedit/plaintextedit.h>
+ #include <utils/hostosinfo.h>
++#endif
  
-     // FIXME: Process should be interruptable by user.
-     //        Solution is to create a QObject for each process and emit finished state.
-     proc.waitForFinished();
- 
--    return proc.cleanedStdOut();
-+    return fromLocalEncoding(proc.readAllStandardOutput());
- }
- 
- static const QMap<QString, int> &vimKeyNames()
+ //#define DEBUG_KEY  1
+ #if DEBUG_KEY
+@@ -6156,7 +6192,7 @@ bool FakeVimHandler::Private::handleExSetCommand(const ExCommand &cmd)
+             bool oldValue = act->variantValue().toBool();
+             if (printOption) {
+                 showMessage(MessageInfo, QLatin1String(oldValue ? "" : "no")
+-                            + act->settingsKey().toByteArray().toLower());
++                            + QString::fromLatin1(act->settingsKey().toByteArray().toLower()));
+             } else if (toggleOption || negateOption == oldValue) {
+                 act->setVariantValue(!oldValue);
+             }
+@@ -6165,7 +6201,7 @@ bool FakeVimHandler::Private::handleExSetCommand(const ExCommand &cmd)
+         } else if (toggleOption) {
+             showMessage(MessageError, Tr::tr("Trailing characters:") + ' ' + cmd.args);
+         } else {
+-            showMessage(MessageInfo, act->settingsKey().toByteArray().toLower() + "="
++            showMessage(MessageInfo, QString::fromLatin1(act->settingsKey().toByteArray().toLower() + '=')
+                         + act->variantValue().toString());
+         }
+     }
 diff --git a/fakevim/fakevimhandler.h b/fakevim/fakevimhandler.h
-index eff6c57..cb3d839 100644
+index 7a47ba8..58e811a 100644
 --- a/fakevim/fakevimhandler.h
 +++ b/fakevim/fakevimhandler.h
 @@ -3,6 +3,12 @@
  
  #pragma once
  
++#ifndef FAKEVIM_STANDALONE
 +#define FAKEVIM_STANDALONE
-+
-+#ifdef FAKEVIM_STANDALONE
-+#   include "private/fakevim_export.h"
 +#endif
++
++#include "private/fakevim_export.h"
 +
  #include <QObject>
  #include <QTextEdit>
  
-@@ -23,7 +29,7 @@ enum RangeMode
+@@ -22,7 +28,7 @@ enum RangeMode
      RangeBlockAndTailMode // Ctrl-v for D and X
  };
  
@@ -174,7 +188,7 @@ index eff6c57..cb3d839 100644
  {
      Range() = default;
      Range(int b, int e, RangeMode m = RangeCharMode);
-@@ -35,7 +41,7 @@ struct Range
+@@ -34,7 +40,7 @@ struct Range
      RangeMode rangemode = RangeCharMode;
  };
  
@@ -182,9 +196,9 @@ index eff6c57..cb3d839 100644
 +struct FAKEVIM_EXPORT ExCommand
  {
      ExCommand() = default;
-     ExCommand(const QString &cmd, const QString &args = QString(),
-@@ -80,7 +86,7 @@ class Signal
-     std::vector<Callable> m_callables;
+ 
+@@ -84,7 +90,7 @@ private:
+     Function m_callable;
  };
  
 -class FakeVimHandler : public QObject
@@ -192,6 +206,3 @@ index eff6c57..cb3d839 100644
  {
      Q_OBJECT
  
--- 
-2.37.2
-
