@@ -1,100 +1,114 @@
-#!/usr/bin/env python
-from FakeVim import *
+#!/usr/bin/env python3
+"""
+FakeVim Python binding test / demo application.
+Requires PySide6: pip install PySide6
+"""
 import sys
 import os
+import warnings
 
-if FAKEVIM_PYQT_VERSION == 5:
-    from PyQt5.QtCore import *
-    from PyQt5.QtGui import *
-    from PyQt5.QtWidgets import *
-else:
-    from PyQt4.QtCore import *
-    from PyQt4.QtGui import *
+# Suppress the shiboken6/NumPy 1.x ↔ 2.x compatibility warning.
+# This warning is harmless – shiboken6 imports fine – but looks like a fatal
+# error in the terminal.  It appears when shiboken6 (compiled against NumPy
+# 1.x) is loaded in an environment that also has NumPy 2.x installed.
+warnings.filterwarnings("ignore", category=UserWarning, module="shiboken6")
+warnings.filterwarnings("ignore", message=".*NumPy.*")
+
+# On Windows, at least one PySide6 Qt sub-module must be imported *before*
+# FakeVim so that Qt's DLLs are added to the DLL search path.  Importing
+# `PySide6` alone is not sufficient.
+from PySide6.QtCore import (QEvent, QRectF, Qt, QTimer, QRegularExpression)
+from PySide6.QtGui import (QAbstractTextDocumentLayout, QColor, QFontMetrics, QPainter, QPalette, QTextCursor)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QLineEdit,
+                                QMainWindow, QMessageBox, QPlainTextEdit,
+                                QStatusBar, QTextEdit)
+
+from FakeVim import FakeVimHandler, FakeVimProxy, MessageLevel
+
 
 def overrides(interface_class):
-    """ Decorator for overriden methods. """
+    """Decorator for overridden methods."""
     def overrider(method):
-        assert(method.__name__ in dir(interface_class))
+        assert method.__name__ in dir(interface_class), \
+            f"{method.__name__} not in {interface_class}"
         return method
     return overrider
 
-class Proxy (FakeVimProxy):
-    """ Used by FakeVim to modify or retrieve editor state. """
+
+class Proxy(FakeVimProxy):
+    """Used by FakeVim to modify or retrieve editor state."""
+
     def __init__(self, window, editor, handler):
-        super(Proxy, self).__init__(handler)
-        self.__handler = handler
-        self.__window = window
-        self.__editor = editor
+        super().__init__(handler)
+        self._handler = handler
+        self._window = window
+        self._editor = editor
 
-        self.__statusMessage = ""
-        self.__statusData = ""
-        self.__cursorPosition =  -1
-        self.__cursorAnchor =  -1
-        self.__eventFilter = None
+        self._statusMessage = ""
+        self._statusData = ""
+        self._cursorPosition = -1
+        self._cursorAnchor = -1
+        self._eventFilter = None
 
-        self.__fileName = ""
-        self.__lastSavePath = ""
+        self._fileName = ""
+        self._lastSavePath = ""
 
     def openFile(self, filePath):
         filePath = os.path.expanduser(filePath)
-
         try:
             if os.path.isfile(filePath):
                 with open(filePath, 'r') as f:
-                    self.__fileName = filePath
-                    self.__editor.setPlainText(f.read())
+                    self._fileName = filePath
+                    self._editor.setPlainText(f.read())
             else:
-                with open(filePath, 'w') as f:
-                    self.__fileName = filePath
-        except:
-            self.__handler.showMessage( MessageError,
-                    self.tr('Cannot open file "{filePath}"')
-                    .format(filePath = filePath) )
+                with open(filePath, 'w'):
+                    self._fileName = filePath
+        except Exception:
+            self._handler.showMessage(
+                MessageLevel.MessageError,
+                f'Cannot open file "{filePath}"')
 
     def needSave(self):
-        return self.__editor.document().isModified()
+        return self._editor.document().isModified()
 
     def maybeCloseEditor(self):
         if self.needSave():
-            self.__handler.showMessage( MessageError,
-                    self.tr("No write since last change (add ! to override)") )
-            self.__updateStatusBar()
-
+            self._handler.showMessage(
+                MessageLevel.MessageError,
+                "No write since last change (add ! to override)")
+            self._updateStatusBar()
             return False
-
         return True
 
     def commandQuit(self):
-        qApp.exit()
+        QApplication.exit(0)
 
-    def commandWrite(self, filePath = None):
-        filePath = filePath and os.path.expanduser(filePath) or self.__fileName
+    def commandWrite(self, filePath=None):
+        filePath = os.path.expanduser(filePath) if filePath else self._fileName
 
         if not filePath:
-            filePath = QFileDialog.getSaveFileName(self.__window, self.tr("Save File ..."), self.__lastSavePath)
+            filePath, _ = QFileDialog.getSaveFileName(
+                self._window, "Save File ...", self._lastSavePath)
             if filePath:
-                self.__fileName = filePath
-                self.__lastSavePath = filePath
+                self._fileName = filePath
+                self._lastSavePath = filePath
 
         if not filePath:
             return False
 
         try:
             with open(filePath, 'w') as f:
-                buffer = self.__editor.toPlainText()
-                f.write(buffer)
-                self.__handler.showMessage( MessageInfo, self.tr('"{filePath}" {lines}L, {characters}C written')
-                        .format(
-                            filePath = filePath,
-                            lines = buffer.count('\n'),
-                            characters = len(buffer)) )
-        except:
-            self.__handler.showMessage( MessageError,
-                    self.tr('Failed to save file "{filePath}"')
-                    .format(filePath = filePath) )
+                buf = self._editor.toPlainText()
+                f.write(buf)
+                self._handler.showMessage(
+                    MessageLevel.MessageInfo,
+                    f'"{filePath}" {buf.count(chr(10))}L, {len(buf)}C written')
+        except Exception:
+            self._handler.showMessage(
+                MessageLevel.MessageError,
+                f'Failed to save file "{filePath}"')
 
-        self.__editor.document().setModified(False)
-
+        self._editor.document().setModified(False)
         return True
 
     @overrides(FakeVimProxy)
@@ -107,7 +121,7 @@ class Proxy (FakeVimProxy):
                 self.commandQuit()
         elif cmd.matches("w", "write"):
             self.commandWrite(cmd.args)
-        elif cmd == "wq":
+        elif cmd.cmd == "wq":
             self.commandWrite() and self.commandQuit()
         else:
             return False
@@ -115,281 +129,262 @@ class Proxy (FakeVimProxy):
 
     @overrides(FakeVimProxy)
     def enableBlockSelection(self, cursor):
-        self.__editor.setTextCursor(cursor)
-        self.__editor.setBlockSelection(True)
+        self._editor.setTextCursor(cursor)
+        self._editor.setBlockSelection(True)
 
     @overrides(FakeVimProxy)
     def disableBlockSelection(self):
-        self.__editor.setBlockSelection(False)
+        self._editor.setBlockSelection(False)
 
     @overrides(FakeVimProxy)
     def blockSelection(self):
-        self.__editor.setBlockSelection(True)
-        return self.__editor.textCursor()
+        self._editor.setBlockSelection(True)
+        return self._editor.textCursor()
 
     @overrides(FakeVimProxy)
     def hasBlockSelection(self):
-        return self.__editor.hasBlockSelection()
+        return self._editor.hasBlockSelection()
 
     @overrides(FakeVimProxy)
-    def commandBufferChanged(self, msg, cursorPosition, cursorAnchor, messageLevel, eventFilter):
-        self.__cursorPosition = cursorPosition
-        self.__cursorAnchor = cursorAnchor
-        self.__statusMessage = msg
-        self.__updateStatusBar();
-        self.__eventFilter = eventFilter
+    def commandBufferChanged(self, msg, cursorPosition, cursorAnchor,
+                              messageLevel, eventFilter):
+        self._cursorPosition = cursorPosition
+        self._cursorAnchor = cursorAnchor
+        self._statusMessage = msg
+        self._updateStatusBar()
+        self._eventFilter = eventFilter
 
     @overrides(FakeVimProxy)
     def statusDataChanged(self, msg):
-        self.__statusData = msg
-        self.__updateStatusBar()
+        self._statusData = msg
+        self._updateStatusBar()
 
     @overrides(FakeVimProxy)
     def extraInformationChanged(self, msg):
-        QMessageBox.information(self.__window, self.tr("Information"), msg)
+        QMessageBox.information(self._window, "Information", msg)
 
     @overrides(FakeVimProxy)
     def highlightMatches(self, pattern):
-        self.__editor.highlightMatches(pattern)
+        self._editor.highlightMatches(pattern)
 
-    def __updateStatusBar(self):
-        self.__window.statusBar().setStatus(
-                self.__statusMessage, self.__statusData,
-                self.__cursorPosition, self.__cursorAnchor, self.__eventFilter)
+    def _updateStatusBar(self):
+        self._window.statusBar().setStatus(
+            self._statusMessage, self._statusData,
+            self._cursorPosition, self._cursorAnchor, self._eventFilter)
 
 
-class Editor (QTextEdit):
-    """ Editor widget driven by FakeVim. """
-    def __init__(self, parent = None):
-        sup = super(Editor, self)
-        sup.__init__(parent)
+class Editor(QTextEdit):
+    """Editor widget driven by FakeVim."""
 
-        self.__context = QAbstractTextDocumentLayout.PaintContext()
-        self.__lastCursorRect = QRect()
-        self.__hasBlockSelection = False
-        self.__selection = []
-        self.__searchSelection = []
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._context = QAbstractTextDocumentLayout.PaintContext()
+        self._lastCursorRect = None
+        self._hasBlockSelection = False
+        self._selection = []
+        self._searchSelection = []
 
         self.viewport().installEventFilter(self)
-
-        self.selectionChanged.connect(self.__onSelectionChanged)
-        self.cursorPositionChanged.connect(self.__onSelectionChanged)
+        self.selectionChanged.connect(self._onSelectionChanged)
+        self.cursorPositionChanged.connect(self._onSelectionChanged)
 
     def setBlockSelection(self, enabled):
-        self.__hasBlockSelection = enabled
-        self.__selection.clear()
-        self.__updateSelections()
+        self._hasBlockSelection = enabled
+        self._selection.clear()
+        self._updateSelections()
 
     def hasBlockSelection(self):
-        return self.__hasBlockSelection
+        return self._hasBlockSelection
 
     def highlightMatches(self, pattern):
         cur = self.textCursor()
-
-        re = QRegExp(pattern)
+        re = QRegularExpression(pattern)
         cur = self.document().find(re)
         a = cur.position()
 
-        self.__searchSelection.clear()
+        self._searchSelection.clear()
 
         while not cur.isNull():
             if cur.hasSelection():
-                selection = QAbstractTextDocumentLayout.Selection()
-                selection.format.setBackground(Qt.yellow)
-                selection.format.setForeground(Qt.black)
-                selection.cursor = cur
-                self.__searchSelection.append(selection)
+                sel = QAbstractTextDocumentLayout.Selection()
+                sel.format.setBackground(QColor(Qt.yellow))
+                sel.format.setForeground(QColor(Qt.black))
+                sel.cursor = cur
+                self._searchSelection.append(sel)
             else:
-                cur.movePosition(QTextCursor.NextCharacter)
+                cur.movePosition(QTextCursor.MoveOperation.NextCharacter)
 
             cur = self.document().find(re, cur)
             b = cur.position()
-
             if a == b:
-                cur.movePosition(QTextCursor.NextCharacter)
+                cur.movePosition(QTextCursor.MoveOperation.NextCharacter)
                 cur = self.document().find(re, cur)
                 b = cur.position()
-
-                if (a == b):
+                if a == b:
                     break
             a = b
 
-        self.__updateSelections()
+        self._updateSelections()
 
-    def eventFilter(self, viewport, paintEvent):
-        """ Handle paint event from text editor. """
-        if viewport != self.viewport() or paintEvent.type() != QEvent.Paint:
+    def eventFilter(self, viewport, event):
+        """Handle paint event from text editor."""
+        if viewport != self.viewport() or event.type() != QEvent.Type.Paint:
             return False
 
         tc = self.textCursor()
+        self._context.cursorPosition = -1
+        self._context.palette = self.palette()
 
-        self.__context.cursorPosition = -1
-        self.__context.palette = self.palette()
-
-        h = self.__horizontalOffset()
-        v = self.__verticalOffset()
-        self.__context.clip = QRectF( paintEvent.rect().translated(h, v) )
+        h = self._horizontalOffset()
+        v = self._verticalOffset()
+        self._context.clip = QRectF(event.rect().translated(h, v))
 
         painter = QPainter(viewport)
-
         painter.save()
-
-        # Draw base and text.
         painter.translate(-h, -v)
-        self.__paintDocument(painter)
+        self._paintDocument(painter)
 
-        # Draw block selection.
         if self.hasBlockSelection():
             rect = self.cursorRect(tc)
             tc2 = QTextCursor(tc)
             tc2.setPosition(tc.anchor())
-            rect = rect.united( self.cursorRect(tc2) )
+            rect = rect.united(self.cursorRect(tc2))
 
-            self.__context.palette.setColor( QPalette.Base,
-                    self.__context.palette.color(QPalette.Highlight) )
-            self.__context.palette.setColor( QPalette.Text,
-                    self.__context.palette.color(QPalette.HighlightedText) )
-
-            self.__context.clip = QRectF( rect.translated(h, v) )
-
-            self.__paintDocument(painter)
+            self._context.palette.setColor(
+                QPalette.ColorRole.Base,
+                self._context.palette.color(QPalette.ColorRole.Highlight))
+            self._context.palette.setColor(
+                QPalette.ColorRole.Text,
+                self._context.palette.color(QPalette.ColorRole.HighlightedText))
+            self._context.clip = QRectF(rect.translated(h, v))
+            self._paintDocument(painter)
 
         painter.restore()
 
-        # Draw text cursor.
         rect = self.cursorRect()
-
         if self.overwriteMode() or self.hasBlockSelection():
-            fm = self.fontMetrics()
-            c = self.document().characterAt( tc.position() )
-            rect.setWidth( fm.width(c) )
-            if rect.width() == 0:
-                rect.setWidth( fm.averageCharWidth() )
+            fm = QFontMetrics(self.font())
+            c = self.document().characterAt(tc.position())
+            w = fm.horizontalAdvance(c)
+            rect.setWidth(w if w > 0 else fm.averageCharWidth())
         else:
             rect.setWidth(2)
             rect.adjust(-1, 0, 0, 0)
 
         if self.hasBlockSelection():
-            startColumn = self.__columnForPosition(tc.anchor())
-            endColumn = self.__columnForPosition(tc.position())
-
-            if startColumn < endColumn:
+            startCol = self._columnForPosition(tc.anchor())
+            endCol = self._columnForPosition(tc.position())
+            if startCol < endCol:
                 rect.moveLeft(rect.left() - rect.width())
 
-        painter.setCompositionMode(QPainter.CompositionMode_Difference)
-        painter.fillRect(rect, Qt.white)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Difference)
+        painter.fillRect(rect, QColor("white"))
 
-        if not self.hasBlockSelection() \
-           and self.__lastCursorRect.width() != rect.width():
+        if (not self.hasBlockSelection() and
+                self._lastCursorRect is not None and
+                self._lastCursorRect.width() != rect.width()):
             viewport.update()
 
-        self.__lastCursorRect = rect
-
+        self._lastCursorRect = rect
         return True
 
-    def __columnForPosition(self, position):
+    def _columnForPosition(self, position):
         return position - self.document().findBlock(position).position()
 
-    def __paintDocument(self, painter):
-        painter.setClipRect(self.__context.clip)
-        painter.fillRect( self.__context.clip, self.__context.palette.base() )
-        self.document().documentLayout().draw(painter, self.__context)
+    def _paintDocument(self, painter):
+        painter.setClipRect(self._context.clip)
+        painter.fillRect(self._context.clip, self._context.palette.base())
+        self.document().documentLayout().draw(painter, self._context)
 
-    def __horizontalOffset(self):
+    def _horizontalOffset(self):
         hbar = self.horizontalScrollBar()
+        return hbar.maximum() - hbar.value() if self.isRightToLeft() else hbar.value()
 
-        if self.isRightToLeft():
-            return hbar.maximum() - hbar.value()
-
-        return hbar.value()
-
-    def __verticalOffset(self):
+    def _verticalOffset(self):
         return self.verticalScrollBar().value()
 
-    def __updateSelections(self):
-        self.__context.selections = self.__searchSelection + self.__selection
+    def _updateSelections(self):
+        self._context.selections = self._searchSelection + self._selection
         self.viewport().update()
 
-    def __onSelectionChanged(self):
-        self.__hasBlockSelection = False
-        self.__selection.clear()
+    def _onSelectionChanged(self):
+        self._hasBlockSelection = False
+        self._selection.clear()
 
-        selection = QAbstractTextDocumentLayout.Selection()
-        selection.cursor = self.textCursor()
-
-        if selection.cursor.hasSelection():
+        sel = QAbstractTextDocumentLayout.Selection()
+        sel.cursor = self.textCursor()
+        if sel.cursor.hasSelection():
             pal = self.palette()
-            selection.format.setBackground( pal.color(QPalette.Highlight) )
-            selection.format.setForeground( pal.color(QPalette.HighlightedText) )
-            self.__selection.append(selection)
+            sel.format.setBackground(pal.color(QPalette.ColorRole.Highlight))
+            sel.format.setForeground(pal.color(QPalette.ColorRole.HighlightedText))
+            self._selection.append(sel)
 
-        self.__updateSelections()
+        self._updateSelections()
 
 
-class StatusBar (QStatusBar):
+class StatusBar(QStatusBar):
     def __init__(self, window):
-        super(QStatusBar, self).__init__(window)
+        super().__init__(window)
+        self._statusMessageLabel = QLabel(self)
+        self._statusDataLabel = QLabel(self)
+        self._commandLine = QLineEdit(self)
 
-        self.__statusMessageLabel = QLabel(self)
-        self.__statusDataLabel = QLabel(self)
-        self.__commandLine = QLineEdit(self)
+        self.addPermanentWidget(self._statusMessageLabel, 1)
+        self.addPermanentWidget(self._commandLine, 1)
+        self.addPermanentWidget(self._statusDataLabel)
 
-        self.addPermanentWidget(self.__statusMessageLabel, 1)
-        self.addPermanentWidget(self.__commandLine, 1)
-        self.addPermanentWidget(self.__statusDataLabel)
-
-        self.__commandLine.hide()
+        self._commandLine.hide()
         window.setStatusBar(self)
 
-    def setStatus(self, statusMessage, statusData, cursorPosition, cursorAnchor, eventFilter):
+    def setStatus(self, statusMessage, statusData, cursorPosition,
+                   cursorAnchor, eventFilter):
         commandMode = cursorPosition != -1
-        self.__commandLine.setVisible(commandMode)
-        self.__statusMessageLabel.setVisible(not commandMode)
+        self._commandLine.setVisible(commandMode)
+        self._statusMessageLabel.setVisible(not commandMode)
 
         if commandMode:
-            self.__commandLine.installEventFilter(eventFilter)
-            self.__commandLine.setFocus()
-            self.__commandLine.setText(statusMessage)
-            self.__commandLine.setSelection(cursorPosition, cursorAnchor - cursorPosition)
+            self._commandLine.installEventFilter(eventFilter)
+            self._commandLine.setFocus()
+            self._commandLine.setText(statusMessage)
+            self._commandLine.setSelection(
+                cursorPosition, cursorAnchor - cursorPosition)
         else:
-            self.__statusMessageLabel.setText(statusMessage)
+            self._statusMessageLabel.setText(statusMessage)
 
-        self.__statusDataLabel.setText(statusData)
+        self._statusDataLabel.setText(statusData)
 
-class MainWindow (QMainWindow):
-    def __init__(self, parent = None):
-        super(MainWindow, self).__init__(parent)
-        self.__editor = Editor(self)
-        font = self.__editor.font()
+
+class MainWindow(QMainWindow):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._editor = Editor(self)
+        font = self._editor.font()
         font.setFamily("Monospace")
-        self.__editor.setFont(font)
-
-        self.setCentralWidget(self.__editor)
-
+        self._editor.setFont(font)
+        self.setCentralWidget(self._editor)
         self.move(0, 0)
         self.resize(600, 600)
 
-        self.__statusBar = StatusBar(self)
+        self._statusBar = StatusBar(self)
+        self._handler = FakeVimHandler(self._editor)
+        self._proxy = Proxy(self, self._editor, self._handler)
 
-        self.__handler = FakeVimHandler(self.__editor)
-        self.__proxy = Proxy(self, self.__editor, self.__handler)
-
-        self.__handler.installEventFilter()
-        self.__handler.setupWidget()
-        self.__handler.handleCommand(
-                'source {home}/.vimrc'.format(home = os.path.expanduser("~")))
+        self._handler.installEventFilter()
+        self._handler.setupWidget()
+        self._handler.handleCommand(
+            'source {}'.format(os.path.expanduser("~/.vimrc")))
 
     def command(self, cmd):
-        self.__handler.handleCommand(cmd)
+        self._handler.handleCommand(cmd)
 
     def openFile(self, filePath):
-        self.__proxy.openFile(filePath)
+        self._proxy.openFile(filePath)
 
-    @overrides(QMainWindow)
     def closeEvent(self, event):
         event.ignore()
-        if self.__proxy.maybeCloseEditor():
-            self.__proxy.commandQuit()
+        if self._proxy.maybeCloseEditor():
+            self._proxy.commandQuit()
+
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
@@ -401,6 +396,6 @@ if __name__ == "__main__":
 
     cmd = os.environ.get("FAKEVIM_CMD")
     if cmd:
-        timer = QTimer.singleShot(0, lambda: window.command(cmd))
+        QTimer.singleShot(0, lambda: window.command(cmd))
 
-    sys.exit(app.exec_())
+    sys.exit(app.exec())

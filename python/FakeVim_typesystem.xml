@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<typesystem package="FakeVim">
+    <!-- Load PySide6 base typesystems for Qt types -->
+    <load-typesystem name="typesystem_core.xml"    generate="no"/>
+    <load-typesystem name="typesystem_gui.xml"     generate="no"/>
+    <load-typesystem name="typesystem_widgets.xml" generate="no"/>
+
+    <!-- Suppress warnings about the custom Signal<> template type
+         (Signal members are intentionally not wrapped; use FakeVimProxy instead) -->
+    <suppress-warning text=".*Signal.*"/>
+    <suppress-warning text=".*type 'Signal.*' is not a QObject.*"/>
+    <suppress-warning text=".*Private.*"/>
+
+    <!--
+        FakeVim namespace types.
+        generate="no" means no Python-level namespace object is created; the
+        types are hoisted into the top-level FakeVim module.
+    -->
+    <namespace-type name="FakeVim" generate="no">
+        <namespace-type name="Internal" generate="no">
+
+            <!-- ── Enumerations ─────────────────────────────────────── -->
+            <enum-type name="RangeMode"/>
+            <enum-type name="MessageLevel"/>
+
+            <!-- ── Value types ──────────────────────────────────────── -->
+            <value-type name="Range"/>
+
+            <value-type name="ExCommand"/>
+
+            <!-- ── FakeVimHandler ────────────────────────────────────── -->
+            <!--
+                Signal<> member fields are not wrapped (they are template
+                instances of an internal helper type).  Use FakeVimProxy to
+                react to events instead.
+            -->
+            <object-type name="FakeVimHandler">
+                <modify-field name="commandBufferChanged"         remove="all"/>
+                <modify-field name="statusDataChanged"            remove="all"/>
+                <modify-field name="extraInformationChanged"      remove="all"/>
+                <modify-field name="selectionChanged"             remove="all"/>
+                <modify-field name="highlightMatches"             remove="all"/>
+                <modify-field name="moveToMatchingParenthesis"    remove="all"/>
+                <modify-field name="checkForElectricCharacter"    remove="all"/>
+                <modify-field name="indentRegion"                 remove="all"/>
+                <modify-field name="simpleCompletionRequested"    remove="all"/>
+                <modify-field name="windowCommandRequested"       remove="all"/>
+                <modify-field name="findRequested"                remove="all"/>
+                <modify-field name="findNextRequested"            remove="all"/>
+                <modify-field name="handleExCommandRequested"     remove="all"/>
+                <modify-field name="requestDisableBlockSelection" remove="all"/>
+                <modify-field name="requestSetBlockSelection"     remove="all"/>
+                <modify-field name="requestBlockSelection"        remove="all"/>
+                <modify-field name="requestHasBlockSelection"     remove="all"/>
+                <modify-field name="foldToggle"                   remove="all"/>
+                <modify-field name="foldAll"                      remove="all"/>
+                <modify-field name="fold"                         remove="all"/>
+                <modify-field name="foldGoTo"                     remove="all"/>
+                <modify-field name="requestJumpToLocalMark"       remove="all"/>
+                <modify-field name="requestJumpToGlobalMark"      remove="all"/>
+                <modify-field name="completionRequested"          remove="all"/>
+                <modify-field name="tabPreviousRequested"         remove="all"/>
+                <modify-field name="tabNextRequested"             remove="all"/>
+                <!-- New upstream callbacks (Qt Creator) not wrapped via FakeVimProxy -->
+                <modify-field name="modeChanged"                  remove="all"/>
+                <modify-field name="tabPressedInInsertMode"        remove="all"/>
+                <modify-field name="processOutput"                 remove="all"/>
+                <!-- Private implementation pointer - not wrapped -->
+                <modify-field name="d" remove="all"/>
+            </object-type>
+
+        </namespace-type>
+    </namespace-type>
+
+    <!-- ── FakeVimProxy (global namespace) ──────────────────────────── -->
+    <!--
+        Subclass this in Python to handle FakeVimHandler events.
+        All virtual methods can be overridden in Python subclasses.
+    -->
+    <object-type name="FakeVimProxy">
+        <!-- The first constructor argument (handler) is a borrowed reference;
+             the proxy registers itself with the handler in its constructor. -->
+        <modify-function signature="FakeVimProxy(QObject*, QObject*)">
+            <modify-argument index="1">
+                <define-ownership owner="default"/>
+            </modify-argument>
+        </modify-function>
+    </object-type>
+
+</typesystem>

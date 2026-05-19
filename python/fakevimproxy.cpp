@@ -1,4 +1,4 @@
-#include "python/fakevimproxy.h"
+#include "fakevimproxy.h"
 
 #include <QObject>
 #include <QString>
@@ -9,82 +9,82 @@ FakeVimProxy::FakeVimProxy(QObject *handler, QObject *parent)
 {
     FakeVimHandler *h = qobject_cast<FakeVimHandler*>(handler);
 
-    h->commandBufferChanged.connect([this, h](const QString &msg, int cursorPos, int anchorPos, int messageLevel) {
+    h->commandBufferChanged.set([this, h](const QString &msg, int cursorPos, int anchorPos, int messageLevel) {
         call_commandBufferChanged(msg, cursorPos, anchorPos, messageLevel, h);
     });
-    h->statusDataChanged.connect([this](const QString &msg) {
+    h->statusDataChanged.set([this](const QString &msg) {
         call_statusDataChanged(msg);
     });
-    h->extraInformationChanged.connect([this](const QString &msg) {
+    h->extraInformationChanged.set([this](const QString &msg) {
         call_extraInformationChanged(msg);
     });
-    h->selectionChanged.connect([this](const QList<QTextEdit::ExtraSelection> &selection) {
+    h->selectionChanged.set([this](const QList<QTextEdit::ExtraSelection> &selection) {
         call_selectionChanged(selection);
     });
-    h->highlightMatches.connect([this](const QString &needle) {
+    h->highlightMatches.set([this](const QString &needle) {
         call_highlightMatches(needle);
     });
-    h->moveToMatchingParenthesis.connect([this](bool *moved, bool *forward, QTextCursor *cursor) {
+    h->moveToMatchingParenthesis.set([this](bool *moved, bool *forward, QTextCursor *cursor) {
         call_moveToMatchingParenthesis(moved, forward, cursor);
     });
-    h->checkForElectricCharacter.connect([this](bool *result, QChar c) {
+    h->checkForElectricCharacter.set([this](bool *result, QChar c) {
         call_checkForElectricCharacter(result, c);
     });
-    h->indentRegion.connect([this](int beginLine, int endLine, QChar typedChar) {
+    h->indentRegion.set([this](int beginLine, int endLine, QChar typedChar) {
         call_indentRegion(beginLine, endLine, typedChar);
     });
-    h->simpleCompletionRequested.connect([this](const QString &needle, bool forward) {
+    h->simpleCompletionRequested.set([this](const QString &needle, bool forward) {
         call_simpleCompletionRequested(needle, forward);
     });
-    h->windowCommandRequested.connect([this](const QString &key, int count) {
+    h->windowCommandRequested.set([this](const QString &key, int count) {
         call_windowCommandRequested(key, count);
     });
-    h->findRequested.connect([this](bool reverse) {
+    h->findRequested.set([this](bool reverse) {
         call_findRequested(reverse);
     });
-    h->findNextRequested.connect([this](bool reverse) {
+    h->findNextRequested.set([this](bool reverse) {
         call_findNextRequested(reverse);
     });
-    h->handleExCommandRequested.connect([this](bool *handled, const ExCommand &cmd) {
+    h->handleExCommandRequested.set([this](bool *handled, const ExCommand &cmd) {
         call_handleExCommandRequested(handled, cmd);
     });
-    h->requestDisableBlockSelection.connect([this]() {
+    h->requestDisableBlockSelection.set([this]() {
         call_requestDisableBlockSelection();
     });
-    h->requestSetBlockSelection.connect([this](const QTextCursor &cursor) {
+    h->requestSetBlockSelection.set([this](const QTextCursor &cursor) {
         call_requestSetBlockSelection(cursor);
     });
-    h->requestBlockSelection.connect([this](QTextCursor *cursor) {
+    h->requestBlockSelection.set([this](QTextCursor *cursor) {
         call_requestBlockSelection(cursor);
     });
-    h->requestHasBlockSelection.connect([this](bool *on) {
+    h->requestHasBlockSelection.set([this](bool *on) {
         call_requestHasBlockSelection(on);
     });
-    h->foldToggle.connect([this](int depth) {
+    h->foldToggle.set([this](int depth) {
         call_foldToggle(depth);
     });
-    h->foldAll.connect([this](bool fold) {
+    h->foldAll.set([this](bool fold) {
         call_foldAll(fold);
     });
-    h->fold.connect([this](int depth, bool dofold) {
+    h->fold.set([this](int depth, bool dofold) {
         call_fold(depth, dofold);
     });
-    h->foldGoTo.connect([this](int count, bool current) {
+    h->foldGoTo.set([this](int count, bool current) {
         call_foldGoTo(count, current);
     });
-    h->requestJumpToLocalMark.connect([this](QChar mark, bool backTickMode, const QString &fileName) {
+    h->requestJumpToLocalMark.set([this](QChar mark, bool backTickMode, const QString &fileName) {
         call_jumpToLocalMark(mark, backTickMode, fileName);
     });
-    h->requestJumpToGlobalMark.connect([this](QChar mark, bool backTickMode, const QString &fileName) {
+    h->requestJumpToGlobalMark.set([this](QChar mark, bool backTickMode, const QString &fileName) {
         call_jumpToGlobalMark(mark, backTickMode, fileName);
     });
-    h->completionRequested.connect([this]() {
+    h->completionRequested.set([this]() {
         call_completionRequested();
     });
-    h->tabPreviousRequested.connect([this]() {
+    h->tabPreviousRequested.set([this]() {
         call_tabPrevious();
     });
-    h->tabNextRequested.connect([this]() {
+    h->tabNextRequested.set([this]() {
         call_tabNext();
     });
 }
@@ -118,9 +118,10 @@ void FakeVimProxy::call_highlightMatches(const QString &needle)
 void FakeVimProxy::call_moveToMatchingParenthesis(bool *moved, bool *forward, QTextCursor *cursor)
 {
     const QTextCursor cursor2 = moveToMatchingParenthesis();
-    *moved = cursor2.isNull();
+    // A null cursor means no matching parenthesis was found (no movement).
+    // A valid cursor means movement occurred.
+    *moved = !cursor2.isNull();
     if (*moved) {
-        *moved = true;
         *forward = cursor2.position() > cursor->position();
         *cursor = cursor2;
     }

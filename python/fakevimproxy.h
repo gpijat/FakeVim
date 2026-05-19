@@ -1,3 +1,6 @@
+#ifndef FAKEVIM_PROXY_H
+#define FAKEVIM_PROXY_H
+
 #include <fakevim/fakevimhandler.h>
 
 #include <QObject>
@@ -13,7 +16,7 @@ class FakeVimProxy : public QObject
 {
     Q_OBJECT
 public:
-    explicit FakeVimProxy(QObject *handler, QObject *parent = 0);
+    explicit FakeVimProxy(QObject *handler, QObject *parent = nullptr);
 
     virtual void commandBufferChanged(const QString &, int, int, int, QObject *) {}
     virtual void statusDataChanged(const QString &) {}
@@ -73,4 +76,6 @@ private:
     void call_tabPrevious();
     void call_tabNext();
 };
+
+#endif // FAKEVIM_PROXY_H
 

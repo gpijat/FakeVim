@@ -1,7 +1,3 @@
-fakevim_python.pro
-*.so.*
-sip*
-
 # Created by https://www.gitignore.io
 
 ### C++ ###
@@ -125,4 +121,3 @@ docs/_build/
 
 # PyBuilder
 target/
-
